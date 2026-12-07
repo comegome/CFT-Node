@@ -236,20 +236,163 @@ from shlex import quote
 d = json.load(open(sys.argv[1]))
 for k in ("host", "port", "uuid", "path"):
     print("%s=%s" % (k.upper() if k != "path" else "WSPATH", quote(str(d[k]))))
+# 旧装的 node.json 没有这个键 → 空串，渲染行为与历史实现完全一致
+print("OUTBOUND_STRATEGY=%s" % quote(str(d.get("outbound_strategy", ""))))
 PY
 )"
 }
 
 save_node() {
   install -d -m 700 "$STATE_DIR"
-  python3 - "$NODE_JSON" "$HOST" "$PORT" "$UUID" "$WSPATH" <<'PY'
+  python3 - "$NODE_JSON" "$HOST" "$PORT" "$UUID" "$WSPATH" "${1:-${OUTBOUND_STRATEGY:-}}" <<'PY'
 import json, sys, time
-conf, host, port, uuid, path = sys.argv[1:6]
+conf, host, port, uuid, path, strategy = sys.argv[1:7]
 json.dump({"host": host, "port": int(port), "uuid": uuid, "path": path,
+           "outbound_strategy": strategy,
            "created": time.strftime("%F %T")},
           open(conf, "w"), indent=2)
 PY
   chmod 600 "$NODE_JSON"
+}
+
+# ---------- 出站地址族 ----------
+
+# 取值与 Simple-Box 的 OUTBOUND_STRATEGY 完全一致：
+#   ""            默认，不干预（内核按解析到的地址顺序拨号）
+#   prefer_ipv4   目标有 AAAA 也优先 A
+#   prefer_ipv6   目标有 A 也优先 AAAA
+#   ipv4_only     只拨 IPv4
+# 空串必须真的不产生任何字段：渲染结果与老版本逐字节等价。
+STRATEGY_VALUES=("" prefer_ipv4 prefer_ipv6 ipv4_only)
+
+strategy_ok() {
+  local v
+  for v in "${STRATEGY_VALUES[@]}"; do [ "$v" = "${1:-}" ] && return 0; done
+  return 1
+}
+
+# 只动本机的 direct 出站：入口监听、uuid、ws path 一律不碰。
+# 1.14 起 outbound 上的 domain_strategy 已删除，正确写法是
+# direct.domain_resolver + dns.servers + route.default_domain_resolver（三者要同时在）。
+apply_egress() {
+  python3 - "$SB_CONF" "${1:-}" <<'PY'
+import json, sys
+conf, strategy = sys.argv[1], sys.argv[2].strip()
+valid = ("", "prefer_ipv4", "prefer_ipv6", "ipv4_only")
+if strategy not in valid:
+    sys.exit("OUTBOUND_STRATEGY 取值非法: %r" % strategy)
+d = json.load(open(conf))
+outs = d.setdefault("outbounds", [])
+direct = next((o for o in outs if o.get("type") == "direct"), None)
+if direct is None:
+    direct = {"type": "direct"}
+    outs.insert(0, direct)
+route = d.get("route") or {}
+if strategy:
+    direct["domain_resolver"] = {"server": "local", "strategy": strategy}
+    d["dns"] = {"servers": [{"type": "local", "tag": "local"}]}
+    route["default_domain_resolver"] = "local"
+    d["route"] = route
+else:
+    direct.pop("domain_resolver", None)
+    # 只清我们自己写的那份 dns；别人手工加过别的解析器就原样留着
+    if d.get("dns") == {"servers": [{"type": "local", "tag": "local"}]}:
+        del d["dns"]
+    route.pop("default_domain_resolver", None)
+    if route:
+        d["route"] = route
+    else:
+        d.pop("route", None)
+json.dump(d, open(conf, "w"), indent=2, ensure_ascii=False)
+PY
+}
+
+save_strategy() {
+  python3 - "$NODE_JSON" "${1:-}" <<'PY'
+import json, os, sys
+conf, strategy = sys.argv[1], sys.argv[2].strip()
+d = json.load(open(conf))
+d["outbound_strategy"] = strategy
+tmp = conf + ".tmp"
+json.dump(d, open(tmp, "w"), indent=2, ensure_ascii=False)
+os.chmod(tmp, 0o600)
+os.replace(tmp, conf)
+PY
+}
+
+strategy_label() {
+  case "${1:-}" in
+    "")           printf '默认（不干预）' ;;
+    prefer_ipv6)  printf 'IPv6 优先' ;;
+    prefer_ipv4)  printf 'IPv4 优先' ;;
+    ipv4_only)    printf '仅 IPv4' ;;
+    *)            printf '未知（%s）' "$1" ;;
+  esac
+}
+
+do_strategy() {
+  step "出站地址族"
+  [ -f "$SB_CONF" ] || die "还没装（缺 $SB_CONF），先跑一次安装"
+  local cur="${OUTBOUND_STRATEGY:-}" want
+  say "   当前：$(strategy_label "$cur")"
+  say "   作用：本机 direct 出站连目标网站时优先哪个地址族"
+  say "         （只影响经这条隧道的流量，不动入口 uuid/path/端口）"
+  say ""
+  say "   1. 默认（不写任何字段）"
+  say "   2. IPv6 优先（有 AAAA 就走 v6，失败回退 v4）"
+  say "   3. IPv4 优先（有 A 就走 v4，失败回退 v6）"
+  say "   4. 仅 IPv4（不尝试 v6）"
+  printf '   选择 [1-4，回车保持当前]: '
+  local ans; read -r ans || ans=""
+  case "${ans:-keep}" in
+    keep|"")  say "   未改动"; return 0 ;;
+    1) want="" ;;
+    2) want="prefer_ipv6" ;;
+    3) want="prefer_ipv4" ;;
+    4) want="ipv4_only" ;;
+    *) die "无效输入：$ans" ;;
+  esac
+  if [ "$want" = "$cur" ]; then say "   已经是 $(strategy_label "$want")，未改动"; return 0; fi
+
+  if [ "$want" = "prefer_ipv6" ]; then
+    # 探活只提示、不拦：很多 VPS 有 v6 但没到公网的默认路由，
+    # prefer_ipv6 在这种情况下会自己回退 v4，不会断网。
+    local v6
+    v6=$(curl -6 -s -m 5 https://ipv6.icanhazip.com 2>/dev/null | head -c 64)
+    if [ -n "$v6" ]; then
+      ok "本机 IPv6 出网可用（$v6）"
+    else
+      warn "本机没有可用的 IPv6 出网——prefer_ipv6 会自动回退 IPv4，节点不会断"
+      printf '   继续？[y/N] '
+      local c; read -r c || c=""
+      case "${c:-N}" in [Yy]*) ;; *) say "   已取消"; return 0 ;; esac
+    fi
+  fi
+
+  install -d -m 700 "$BACKUP_DIR"
+  local bk; bk="$BACKUP_DIR/config.json.$(date +%Y%m%d_%H%M%S).egress"
+  cp -a "$SB_CONF" "$bk" && chmod 600 "$bk"
+  apply_egress "$want" || { warn "写入配置失败"; cp -a "$bk" "$SB_CONF"; return 1; }
+  if ! sing-box check -c "$SB_CONF" >/dev/null 2>&1; then
+    cp -a "$bk" "$SB_CONF"
+    warn "sing-box check 失败，已还原（未改动运行中的服务）"
+    return 1
+  fi
+  save_strategy "$want"
+  OUTBOUND_STRATEGY="$want"
+  systemctl restart "$SB_SVC" >/dev/null 2>&1
+  sleep 2
+  if systemctl is-active --quiet "$SB_SVC"; then
+    ok "已切换到 $(strategy_label "$want")，服务已重启"
+  else
+    warn "服务没起来，回滚到上一份配置"
+    cp -a "$bk" "$SB_CONF"; save_strategy "$cur"; OUTBOUND_STRATEGY="$cur"
+    systemctl restart "$SB_SVC" >/dev/null 2>&1
+    return 1
+  fi
+  say ""
+  say "   客户端不用改订阅：节点名、uuid、path、端口都没变。"
+  say "   验证：经本节点访问 https://www.cloudflare.com/cdn-cgi/trace 看 ip= 是 v4 还是 v6。"
 }
 
 # ---------- 隧道服务 ----------
@@ -671,12 +814,14 @@ main() {
     load_node
     step "检测到已安装"
     say "   $HOST → 127.0.0.1:$PORT"
+    say "   出站地址族：$(strategy_label "${OUTBOUND_STRATEGY:-}")"
     say "   脚本版本："
     print_version
-    printf '   [c] 检查  [r] 卸载重装  [u] 只卸载   (默认 c): '
+    printf '   [c] 检查  [s] 出站地址族  [r] 卸载重装  [u] 只卸载   (默认 c): '
     read -r ans
     case "${ans:-c}" in
       [Cc]) do_check && print_client; exit 0 ;;
+      [Ss]) do_strategy; exit 0 ;;
       [Uu]) do_uninstall; exit 0 ;;
       [Rr]) do_uninstall ;;
       *) die "无效输入" ;;

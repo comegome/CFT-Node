@@ -30,8 +30,33 @@ sudo bash /tmp/argo-node.sh
 
 ```
 未安装      → 安装流程 → 自动校验
-已安装      → [c] 检查   [r] 卸载重装   [u] 只卸载
+已安装      → [c] 检查   [s] 出站地址族   [r] 卸载重装   [u] 只卸载
 ```
+
+## 出站地址族
+
+落地机连目标网站时优先哪个地址族，装在 `node.json` 的 `outbound_strategy`，菜单 `[s]` 切换：
+
+| 取值 | 含义 |
+|---|---|
+| `""`（默认） | 不干预，内核按解析到的地址顺序拨号 |
+| `prefer_ipv6` | 目标有 AAAA 就走 v6，v6 不通再回退 v4 |
+| `prefer_ipv4` | 目标有 A 就走 v4，v4 不通再回退 v6 |
+| `ipv4_only` | 只拨 IPv4 |
+
+渲染出来就三个字段，缺一不可（sing-box 1.14 已删除 outbound 上的 `domain_strategy`）：
+
+```json
+{"dns": {"servers": [{"type": "local", "tag": "local"}]},
+ "route": {"default_domain_resolver": "local"},
+ "outbounds": [{"type": "direct", "domain_resolver": {"server": "local", "strategy": "prefer_ipv6"}}]}
+```
+
+- **只动 `direct` 出站**：入口监听、uuid、ws path、端口都不变，客户端不用重导订阅。
+- **空值不产生任何字段**：老装的机器（`node.json` 里没有这个键）读出来是空串，渲染结果与升级前逐字节等价。
+- 切 `prefer_ipv6` 前脚本会探一次本机 v6 出网（`curl -6 ipv6.icanhazip.com`），没有就提示并二次确认——`prefer_ipv6` 本身会回退 v4，不会把节点弄断。
+- 改配置前备份到 `backup/`，`sing-box check` 不过就还原且不动运行中的服务；重启后服务起不来也会自动回滚。
+- 验证：经本节点访问 `https://www.cloudflare.com/cdn-cgi/trace`，看 `ip=` 是 v4 还是 v6。
 
 ## 校验分三层
 
@@ -47,7 +72,7 @@ sudo bash /tmp/argo-node.sh
 
 ```
 /etc/argo-node/                 # 700，状态目录
-/etc/argo-node/node.json        # 600，安装期常量：host / port / uuid / path
+/etc/argo-node/node.json        # 600，安装期常量：host / port / uuid / path / outbound_strategy
 /etc/argo-node/tunnel.env       # 600，tunnel token
 /etc/argo-node/sing-box.json    # 600，本机自己的 sing-box 配置（含 UUID）
 /etc/argo-node/backup/          # 700，改配置前的备份（文件 600）
