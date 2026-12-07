@@ -14,7 +14,7 @@ sudo bash /tmp/cft-node.sh
 装好之后本机会留下 **`cftnode`** 快捷命令（`/usr/local/bin/cftnode` → `/usr/local/bin/cft-node.sh`），以后直接：
 
 ```bash
-sudo cftnode            # 进菜单：检查 / 出站地址族 / 卸载重装
+sudo cftnode            # 进菜单：查看参数 / 配置出站 / 卸载重装
 sudo cftnode --version  # 看版本戳
 ```
 
@@ -37,10 +37,10 @@ sudo cftnode --version  # 看版本戳
 
 ```
 未安装      → 安装流程 → 自动校验
-已安装      → [c] 检查   [s] 出站地址族   [r] 卸载重装   [u] 只卸载
+已安装      → [c] 查看参数   [s] 配置出站   [r] 卸载重装   [u] 只卸载
 ```
 
-## 出站地址族
+## 配置出站
 
 落地机连目标网站时优先哪个地址族，装在 `node.json` 的 `outbound_strategy`，菜单 `[s]` 切换：
 

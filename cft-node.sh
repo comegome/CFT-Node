@@ -281,7 +281,7 @@ PY
   chmod 600 "$NODE_JSON"
 }
 
-# ---------- 出站地址族 ----------
+# ---------- 配置出站 ----------
 
 # 取值与 Simple-Box 的 OUTBOUND_STRATEGY 完全一致：
 #   ""            默认，不干预（内核按解析到的地址顺序拨号）
@@ -357,7 +357,7 @@ strategy_label() {
 }
 
 do_strategy() {
-  step "出站地址族"
+  step "配置出站"
   [ -f "$SB_CONF" ] || die "还没装（缺 $SB_CONF），先跑一次安装"
   local cur="${OUTBOUND_STRATEGY:-}" want
   say "   当前：$(strategy_label "$cur")"
@@ -801,7 +801,7 @@ main() {
     --version|-v) print_version; exit 0 ;;
     --stamp) need_root; install_shortcut; stamp_version; print_version; exit 0 ;;
     --help|-h)
-      say "cft-node：交互式安装/检查。参数：--version 看版本戳，--stamp 重写版本戳"
+      say "cft-node：交互式安装参数查看。参数：--version 看版本戳，--stamp 重写版本戳"
       say "装好之后可以直接输 cftnode 进入菜单（/usr/local/bin/cftnode）"
       exit 0 ;;
   esac
@@ -811,10 +811,10 @@ main() {
     load_node
     step "检测到已安装"
     say "   $HOST → 127.0.0.1:$PORT"
-    say "   出站地址族：$(strategy_label "${OUTBOUND_STRATEGY:-}")"
+    say "   出站：$(strategy_label "${OUTBOUND_STRATEGY:-}")"
     say "   脚本版本："
     print_version
-    printf '   [c] 检查  [s] 出站地址族  [r] 卸载重装  [u] 只卸载   (默认 c): '
+    printf '   [c] 查看参数  [s] 配置出站  [r] 卸载重装  [u] 只卸载   (默认 c): '
     read -r ans
     case "${ans:-c}" in
       [Cc]) do_check && print_client; exit 0 ;;
