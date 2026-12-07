@@ -48,18 +48,23 @@ install_shortcut() {
   fi
   ln -sfn "$SCRIPT_DST" "$SHORTCUT" 2>/dev/null || { warn "创建 $SHORTCUT 失败"; return 0; }
   SHORTCUT_READY=1
+  # 升级场景：复制完就把版本戳刷成新脚本的 sha，否则 /etc/argo-node/version 会一直记着旧的
+  stamp_version
 }
 
 # 脚本版本戳：记下本脚本的 sha256 与落盘时间，方便回答「这台机器跑的是哪一版」。
 # 脚本本身不留在机器上时，这个文件是唯一可核对的依据。
 stamp_version() {
   [ -d "$STATE_DIR" ] || return 0
-  local sha
-  sha=$(sha256sum "$0" 2>/dev/null | awk '{print $1}')
+  local sha src
+  # 版本戳记的是「机器上跑的那份脚本」：本地已部署就直接对部署文件取 sha，
+  # 否则（从 /tmp 新下载、升级途中）对正在执行的这份取。
+  if [ -f "$SCRIPT_DST" ]; then src=$SCRIPT_DST; else src=$0; fi
+  sha=$(sha256sum "$src" 2>/dev/null | awk '{print $1}')
   [ -n "$sha" ] || return 0
   umask 077
   printf 'sha256=%s\ndate=%s\nsource=%s\n' \
-    "$sha" "$(date -Is)" "$0" > "$VERSION_FILE"
+    "$sha" "$(date -Is)" "$src" > "$VERSION_FILE"
   chmod 600 "$VERSION_FILE"
 }
 
@@ -645,6 +650,13 @@ do_uninstall() {
   systemctl daemon-reload
   rm -rf "$STATE_DIR"
   ok "本地状态已清除"
+  # 「只卸载」要彻底无残留；「卸载重装」保留快捷命令，否则重装流程里没人再建它
+  if [ "${PURGE_SCRIPT:-0}" = "1" ]; then
+    rm -f "$SHORTCUT" "$SCRIPT_DST"
+    ok "快捷命令与脚本已删除（$SHORTCUT、$SCRIPT_DST）"
+  else
+    say "   快捷命令保留：$SHORTCUT（重装后继续可用）"
+  fi
   say ""
   say "还需要你在 CF 控制台手动删除："
   say "  1. Tunnels → 删除包含 ${HOST:-该域名} 的隧道"
@@ -807,7 +819,7 @@ main() {
     case "${ans:-c}" in
       [Cc]) do_check && print_client; exit 0 ;;
       [Ss]) do_strategy; exit 0 ;;
-      [Uu]) do_uninstall; exit 0 ;;
+      [Uu]) PURGE_SCRIPT=1; do_uninstall; exit 0 ;;
       [Rr]) do_uninstall ;;
       *) die "无效输入" ;;
     esac
