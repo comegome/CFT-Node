@@ -1,4 +1,4 @@
-# argo-node
+# cft-node
 
 把一台 VPS 变成**只经 Cloudflare 隧道可达**的出口节点。公网不开放任何端口，代理入口只监听 `127.0.0.1`。
 
@@ -7,15 +7,15 @@
 ## 用法
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/comegome/Argo-Node/main/argo-node.sh -o /tmp/argo-node.sh
-sudo bash /tmp/argo-node.sh
+curl -fsSL https://raw.githubusercontent.com/comegome/CFT-Node/main/cft-node.sh -o /tmp/cft-node.sh
+sudo bash /tmp/cft-node.sh
 ```
 
-装好之后本机会留下 **`argonode`** 快捷命令（`/usr/local/bin/argonode` → `/usr/local/bin/argo-node.sh`），以后直接：
+装好之后本机会留下 **`cftnode`** 快捷命令（`/usr/local/bin/cftnode` → `/usr/local/bin/cft-node.sh`），以后直接：
 
 ```bash
-sudo argonode            # 进菜单：检查 / 出站地址族 / 卸载重装
-sudo argonode --version  # 看版本戳
+sudo cftnode            # 进菜单：检查 / 出站地址族 / 卸载重装
+sudo cftnode --version  # 看版本戳
 ```
 
 **不要用 `curl | bash`**。脚本是交互式的，管道会让 `read` 直接读到 EOF，拿不到你输入的域名和 token。
@@ -78,20 +78,20 @@ sudo argonode --version  # 看版本戳
 ## 落盘
 
 ```
-/etc/argo-node/                 # 700，状态目录
-/etc/argo-node/node.json        # 600，安装期常量：host / port / uuid / path / outbound_strategy
-/etc/argo-node/tunnel.env       # 600，tunnel token
-/etc/argo-node/sing-box.json    # 600，本机自己的 sing-box 配置（含 UUID）
-/etc/argo-node/backup/          # 700，改配置前的备份（文件 600）
-/etc/systemd/system/sing-box-argo.service
-/etc/systemd/system/cloudflared-argo.service
+/etc/cft-node/                 # 700，状态目录
+/etc/cft-node/node.json        # 600，安装期常量：host / port / uuid / path / outbound_strategy
+/etc/cft-node/tunnel.env       # 600，tunnel token
+/etc/cft-node/sing-box.json    # 600，本机自己的 sing-box 配置（含 UUID）
+/etc/cft-node/backup/          # 700，改配置前的备份（文件 600）
+/etc/systemd/system/sing-box-cft.service
+/etc/systemd/system/cloudflared-cft.service
 ```
 
 除这几处外不写任何东西。`cloudflared` 与 `sing-box` 二进制是共享依赖，卸载时不删。
 
-**不碰 `/etc/sing-box/config.json`**：Simple-Box 之类的脚本按自己的 `env.conf` 重写那份配置，把 inbound 追加进去会静默消失。本脚本用独立实例（`sing-box-argo.service` + 自己的配置文件），两者可以并存。
+**不碰 `/etc/sing-box/config.json`**：Simple-Box 之类的脚本按自己的 `env.conf` 重写那份配置，把 inbound 追加进去会静默消失。本脚本用独立实例（`sing-box-cft.service` + 自己的配置文件），两者可以并存。
 
-旧版本（≤ 2026-11-26）把 inbound 追加在共享配置里；新版本首次运行会自动把它迁到 `/etc/argo-node/sing-box.json` 并从共享配置里摘掉，然后重启共享实例释放端口。
+旧版本（≤ 2026-11-26）把 inbound 追加在共享配置里；新版本首次运行会自动把它迁到 `/etc/cft-node/sing-box.json` 并从共享配置里摘掉，然后重启共享实例释放端口。
 
 ## 卸载
 
@@ -119,16 +119,16 @@ HTTP/2 省约 38% 的 CPU，吞吐还略高。瓶颈在 cloudflared 而不是 si
 脚本不再打印整份 YAML，只给**完整模版的 raw 链接**和这台机器的连接参数：
 
 ```
-https://raw.githubusercontent.com/comegome/raw-files/main/s/argo.yaml
+https://raw.githubusercontent.com/comegome/raw-files/main/s/cft.yaml
 ```
 
-那份文件是机队唯一的客户端配置真源（TUN `mips` + bbr、fake-ip 分层 DNS、sniffer、全量分流规则，以及所有 argo 节点）。新装完一台机器，把脚本打印的 `name / server / port / uuid / ws path` 抄进它的 `proxies` 段就行。
+那份文件是机队唯一的客户端配置真源（TUN `mips` + bbr、fake-ip 分层 DNS、sniffer、全量分流规则，以及所有 cft 节点）。新装完一台机器，把脚本打印的 `name / server / port / uuid / ws path` 抄进它的 `proxies` 段就行。
 
 以前脚本内嵌的「最小配置」已删除：和机队标准双份维护必然会走样（比如一份开了 mips+bbr、另一份还是 system 栈），客户端表现不一致还难查。
 
 ## 安全
 
-- 仓库里没有任何密钥。token 是运行时输入的，只存在目标机 `/etc/argo-node/tunnel.env`（600）
+- 仓库里没有任何密钥。token 是运行时输入的，只存在目标机 `/etc/cft-node/tunnel.env`（600）
 - 状态目录 `700`，配置与备份一律 `600`：同机的其它本地用户读不到 token 和 UUID
 - 不开放任何公网端口，代理入口只在回环
 - 修改 sing-box 配置前先备份，`sing-box check` 失败自动还原并退出

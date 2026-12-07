@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# argo-node — 单机 + Cloudflare Argo 隧道，把本机变成一个出口节点
+# cft-node — 单机 + Cloudflare Tunnel，把本机变成一个出口节点
 #
 # 交互式，无子命令。运行一次，脚本自己判断该装、该查还是该卸。
-# 落盘：/etc/argo-node/（自己的 sing-box 配置 + 状态）、两个 systemd unit
+# 落盘：/etc/cft-node/（自己的 sing-box 配置 + 状态）、两个 systemd unit
 # 不共用 /etc/sing-box/config.json，与 Simple-Box 之类的 sing-box 管理脚本互不干扰。
 # 不开放任何公网端口，入口只在 127.0.0.1。
 
 set -u
 
-STATE_DIR=/etc/argo-node
+STATE_DIR=/etc/cft-node
 NODE_JSON=$STATE_DIR/node.json
 TOKEN_ENV=$STATE_DIR/tunnel.env
 BACKUP_DIR=$STATE_DIR/backup
 SB_CONF=$STATE_DIR/sing-box.json
-SB_SVC=sing-box-argo
+SB_SVC=sing-box-cft
 SB_UNIT=/etc/systemd/system/$SB_SVC.service
-SB_TAG=argo-ws
+SB_TAG=cft-ws
 VERSION_FILE=$STATE_DIR/version
-CF_SVC=cloudflared-argo
+CF_SVC=cloudflared-cft
 CF_UNIT=/etc/systemd/system/$CF_SVC.service
-PORT_BASE=${ARGO_PORT:-2080}
+PORT_BASE=${CFT_PORT:-2080}
 
-# 快捷命令：argonode → /usr/local/bin/argo-node.sh
-SCRIPT_DST=/usr/local/bin/argo-node.sh
-SHORTCUT=/usr/local/bin/argonode
+# 快捷命令：cftnode → /usr/local/bin/cft-node.sh
+SCRIPT_DST=/usr/local/bin/cft-node.sh
+SHORTCUT=/usr/local/bin/cftnode
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
@@ -33,9 +33,9 @@ die()  { printf '\n错误：%s\n' "$*" >&2; exit 1; }
 
 need_root() { [ "$(id -u)" -eq 0 ] || die "需要 root 运行"; }
 
-# 把脚本本体放进 /usr/local/bin 并建 argonode 快捷命令。
+# 把脚本本体放进 /usr/local/bin 并建 cftnode 快捷命令。
 # 从 /tmp 之类的地方跑（README 推荐的 curl 下载路径）也能装好；
-# 已经是 /usr/local/bin/argo-node.sh 就不再复制自己。
+# 已经是 /usr/local/bin/cft-node.sh 就不再复制自己。
 install_shortcut() {
   local src
   src=$(readlink -f "$0" 2>/dev/null) || return 0
@@ -48,7 +48,7 @@ install_shortcut() {
   fi
   ln -sfn "$SCRIPT_DST" "$SHORTCUT" 2>/dev/null || { warn "创建 $SHORTCUT 失败"; return 0; }
   SHORTCUT_READY=1
-  # 升级场景：复制完就把版本戳刷成新脚本的 sha，否则 /etc/argo-node/version 会一直记着旧的
+  # 升级场景：复制完就把版本戳刷成新脚本的 sha，否则 /etc/cft-node/version 会一直记着旧的
   stamp_version
 }
 
@@ -111,7 +111,7 @@ install_cloudflared() {
 }
 
 migrate_legacy_inbound() {
-  # 旧版本把 argo-ws 追加进 /etc/sing-box/config.json。这里把它搬进自己的文件，
+  # 旧版本把 cft-ws 追加进 /etc/sing-box/config.json。这里把它搬进自己的文件，
   # 并从共享配置里摘掉，避免两个实例抢同一个端口。
   local legacy=/etc/sing-box/config.json
   [ -f "$legacy" ] || return 0
@@ -137,14 +137,14 @@ json.dump({"log": d.get("log", {"level": "warn"}), "inbounds": inb,
           open(new, "w"), indent=2, ensure_ascii=False)
 d["inbounds"] = [i for i in d.get("inbounds", []) if i.get("tag") != tag]
 # 原子替换：中途失败不会留下被截断的共享配置
-tmp = legacy + ".argo-tmp"
+tmp = legacy + ".cft-tmp"
 json.dump(d, open(tmp, "w"), indent=2, ensure_ascii=False)
 os.replace(tmp, legacy)
 print("migrated")
 PY
 )
   if [ "$r" != "migrated" ]; then
-    rm -f "$bak"     # 没迁移成（没 argo-ws 或配置读不了）就不在别人目录里留备份
+    rm -f "$bak"     # 没迁移成（没 cft-ws 或配置读不了）就不在别人目录里留备份
     return 0
   fi
   chmod 600 "$SB_CONF"
@@ -177,7 +177,7 @@ ensure_singbox() {
   local sb_bin; sb_bin=$(command -v sing-box) || die "找不到 sing-box"
   cat > "$SB_UNIT" <<EOF
 [Unit]
-Description=sing-box (argo-node inbound)
+Description=sing-box (cft-node inbound)
 After=network-online.target
 Wants=network-online.target
 
@@ -230,7 +230,7 @@ pick_port() {
   main=$(systemctl show -p MainPID --value "$SB_SVC" 2>/dev/null)
   for p in $(seq "$PORT_BASE" $((PORT_BASE + 20))); do
     if port_free "$p"; then echo "$p"; return; fi
-    # 只复用 sing-box-argo 自己的端口（安装中断后重跑的情形）；
+    # 只复用 sing-box-cft 自己的端口（安装中断后重跑的情形）；
     # 别的 sing-box 实例（Simple-Box 等）占着的端口一律避开。
     if [ -n "${main:-}" ] && [ "$main" != 0 ] && [ "$(port_owner_pid "$p")" = "$main" ]; then
       echo "$p"; return
@@ -430,7 +430,7 @@ setup_service() {
   chmod 600 "$TOKEN_ENV"
   cat > "$CF_UNIT" <<EOF
 [Unit]
-Description=Cloudflare Tunnel (argo-node)
+Description=Cloudflare Tunnel (cft-node)
 After=network-online.target
 Wants=network-online.target
 
@@ -616,7 +616,7 @@ do_check() {
 print_client() {
   step "客户端配置"
   say "   完整模版（TUN mips+bbr、fake-ip 分层 DNS、sniffer、全量分流）在这里："
-  say "     https://raw.githubusercontent.com/comegome/raw-files/main/s/argo.yaml"
+  say "     https://raw.githubusercontent.com/comegome/raw-files/main/s/cft.yaml"
   say ""
   say "   直接导入 ClashX Meta / mihomo 就能用；节点统一在 comegome/raw-files 维护，"
   say "   本机不用存客户端配置。"
@@ -762,7 +762,7 @@ install_flow() {
   fi
 
   step "添加路由"
-  say "   主机名：例如 argo-node.example.com"
+  say "   主机名：例如 cft-node.example.com"
   say "   路径：留空"
   say "   服务地址：http://127.0.0.1:$PORT"
   say ""
@@ -775,7 +775,7 @@ install_flow() {
     host_ok "$HOST" && break
     [ $tries -ge 2 ] && die "主机名不合法：$HOST"
     tries=$((tries + 1))
-    warn "只填裸主机名（如 argo-node.example.com），不要带 https:// 、路径或空格"
+    warn "只填裸主机名（如 cft-node.example.com），不要带 https:// 、路径或空格"
     printf '重新填写: '
   done
 
@@ -785,7 +785,7 @@ install_flow() {
   if do_check; then
     say ""
     say "== 全部就绪"
-    say "   以后直接输 argonode 就能进这个菜单（脚本已放到 $SCRIPT_DST）"
+    say "   以后直接输 cftnode 就能进这个菜单（脚本已放到 $SCRIPT_DST）"
     print_client
   else
     say ""
@@ -801,8 +801,8 @@ main() {
     --version|-v) print_version; exit 0 ;;
     --stamp) need_root; install_shortcut; stamp_version; print_version; exit 0 ;;
     --help|-h)
-      say "argo-node：交互式安装/检查。参数：--version 看版本戳，--stamp 重写版本戳"
-      say "装好之后可以直接输 argonode 进入菜单（/usr/local/bin/argonode）"
+      say "cft-node：交互式安装/检查。参数：--version 看版本戳，--stamp 重写版本戳"
+      say "装好之后可以直接输 cftnode 进入菜单（/usr/local/bin/cftnode）"
       exit 0 ;;
   esac
   need_root
