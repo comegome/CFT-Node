@@ -11,6 +11,13 @@ curl -fsSL https://raw.githubusercontent.com/comegome/Argo-Node/main/argo-node.s
 sudo bash /tmp/argo-node.sh
 ```
 
+装好之后本机会留下 **`argonode`** 快捷命令（`/usr/local/bin/argonode` → `/usr/local/bin/argo-node.sh`），以后直接：
+
+```bash
+sudo argonode            # 进菜单：检查 / 出站地址族 / 卸载重装
+sudo argonode --version  # 看版本戳
+```
+
 **不要用 `curl | bash`**。脚本是交互式的，管道会让 `read` 直接读到 EOF，拿不到你输入的域名和 token。
 
 需要：Linux + systemd、root、`curl`、`python3`。`cloudflared` 和 `sing-box` 缺了会自动装；已装的话直接用（`/usr/bin` 或 `/usr/local/bin` 都行，unit 里写的是实际路径）。

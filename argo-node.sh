@@ -21,6 +21,10 @@ CF_SVC=cloudflared-argo
 CF_UNIT=/etc/systemd/system/$CF_SVC.service
 PORT_BASE=${ARGO_PORT:-2080}
 
+# 快捷命令：argonode → /usr/local/bin/argo-node.sh
+SCRIPT_DST=/usr/local/bin/argo-node.sh
+SHORTCUT=/usr/local/bin/argonode
+
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 warn() { printf '   ✗ %s\n' "$*"; }
@@ -28,6 +32,23 @@ ok()   { printf '   ✓ %s\n' "$*"; }
 die()  { printf '\n错误：%s\n' "$*" >&2; exit 1; }
 
 need_root() { [ "$(id -u)" -eq 0 ] || die "需要 root 运行"; }
+
+# 把脚本本体放进 /usr/local/bin 并建 argonode 快捷命令。
+# 从 /tmp 之类的地方跑（README 推荐的 curl 下载路径）也能装好；
+# 已经是 /usr/local/bin/argo-node.sh 就不再复制自己。
+install_shortcut() {
+  local src
+  src=$(readlink -f "$0" 2>/dev/null) || return 0
+  [ -n "$src" ] && [ -f "$src" ] || return 0
+  case "$src" in
+    */bash|*/sh|"") return 0 ;;   # source 进来时 $0 是 shell 本身，别复制
+  esac
+  if [ "$src" != "$SCRIPT_DST" ]; then
+    install -m 755 "$src" "$SCRIPT_DST" 2>/dev/null || { warn "写入 $SCRIPT_DST 失败，快捷命令未安装"; return 0; }
+  fi
+  ln -sfn "$SCRIPT_DST" "$SHORTCUT" 2>/dev/null || { warn "创建 $SHORTCUT 失败"; return 0; }
+  SHORTCUT_READY=1
+}
 
 # 脚本版本戳：记下本脚本的 sha256 与落盘时间，方便回答「这台机器跑的是哪一版」。
 # 脚本本身不留在机器上时，这个文件是唯一可核对的依据。
@@ -752,6 +773,7 @@ install_flow() {
   if do_check; then
     say ""
     say "== 全部就绪"
+    say "   以后直接输 argonode 就能进这个菜单（脚本已放到 $SCRIPT_DST）"
     print_client
   else
     say ""
@@ -765,12 +787,14 @@ install_flow() {
 main() {
   case "${1:-}" in
     --version|-v) print_version; exit 0 ;;
-    --stamp) need_root; stamp_version; print_version; exit 0 ;;
+    --stamp) need_root; install_shortcut; stamp_version; print_version; exit 0 ;;
     --help|-h)
       say "argo-node：交互式安装/检查。参数：--version 看版本戳，--stamp 重写版本戳"
+      say "装好之后可以直接输 argonode 进入菜单（/usr/local/bin/argonode）"
       exit 0 ;;
   esac
   need_root
+  install_shortcut
   if [ -f "$NODE_JSON" ]; then
     load_node
     step "检测到已安装"
