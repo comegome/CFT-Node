@@ -109,15 +109,15 @@ HTTP/2 省约 38% 的 CPU，吞吐还略高。瓶颈在 cloudflared 而不是 si
 
 ## 客户端配置
 
-校验通过后脚本会打印一份**完整 mihomo 配置**（不是片段），可以直接作为独立 profile 导入：
+脚本不再打印整份 YAML，只给**完整模版的 raw 链接**和这台机器的连接参数：
 
-- `tun.enable: true`，`stack: system`，`auto-route` + `dns-hijack: any:53`
-- `dns` 用 fake-ip + 国内公共 DNS（223.5.5.5 / 119.29.29.29）
-- `tcp-concurrent: true`（DNS 解析出多个 IP 时并发拨号取最快）
-- 一个 `select` 组，只含该节点和 DIRECT
-- 规则：`GEOIP,CN,DIRECT` + `MATCH,PROXY`
+```
+https://raw.githubusercontent.com/comegome/raw-files/main/s/argo.yaml
+```
 
-已用 mihomo v1.19.34 实测通过 `-t` 校验。要改端口或加节点直接改这份 YAML。
+那份文件是机队唯一的客户端配置真源（TUN `mips` + bbr、fake-ip 分层 DNS、sniffer、全量分流规则，以及所有 argo 节点）。新装完一台机器，把脚本打印的 `name / server / port / uuid / ws path` 抄进它的 `proxies` 段就行。
+
+以前脚本内嵌的「最小配置」已删除：和机队标准双份维护必然会走样（比如一份开了 mips+bbr、另一份还是 system 栈），客户端表现不一致还难查。
 
 ## 安全
 

@@ -588,61 +588,22 @@ do_check() {
 }
 
 print_client() {
-  step "客户端配置（mihomo / ClashX Meta，已启用 TUN）"
-  cat <<EOF
-
-mixed-port: 7890
-allow-lan: false
-mode: rule
-log-level: info
-ipv6: false
-tcp-concurrent: true
-
-tun:
-  enable: true
-  stack: system
-  auto-route: true
-  auto-detect-interface: true
-  dns-hijack:
-    - any:53
-
-dns:
-  enable: true
-  ipv6: false
-  enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
-  nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
-
-proxies:
-  - name: ${HOST%%.*}
-    type: vless
-    server: $HOST
-    port: 443
-    uuid: $UUID
-    network: ws
-    tls: true
-    udp: true
-    servername: $HOST
-    client-fingerprint: chrome
-    ws-opts:
-      path: $WSPATH
-      headers:
-        Host: $HOST
-
-proxy-groups:
-  - name: PROXY
-    type: select
-    proxies:
-      - ${HOST%%.*}
-      - DIRECT
-
-rules:
-  - GEOIP,CN,DIRECT
-  - MATCH,PROXY
-
-EOF
+  step "客户端配置"
+  say "   完整模版（TUN mips+bbr、fake-ip 分层 DNS、sniffer、全量分流）在这里："
+  say "     https://raw.githubusercontent.com/comegome/raw-files/main/s/argo.yaml"
+  say ""
+  say "   直接导入 ClashX Meta / mihomo 就能用；节点统一在 comegome/raw-files 维护，"
+  say "   本机不用存客户端配置。"
+  say ""
+  say "   这台机器的参数，抄进那份文件的 proxies 段即可："
+  say "     name:        ${HOST%%.*}"
+  say "     server:      $HOST"
+  say "     port:        443"
+  say "     uuid:        $UUID"
+  say "     ws path:     $WSPATH"
+  say "     servername:  $HOST（ws-opts.headers.Host 同值，client-fingerprint: chrome）"
+  say ""
+  say "   改 raw-files 前想先小范围试，就在本机临时起一个 profile 指向 server/uuid/path 上面的值。"
 }
 
 # ---------- 卸载 ----------
