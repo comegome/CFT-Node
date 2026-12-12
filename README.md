@@ -116,15 +116,13 @@ HTTP/2 省约 38% 的 CPU，吞吐还略高。瓶颈在 cloudflared 而不是 si
 
 ## 客户端配置
 
-脚本不再打印整份 YAML，只给**完整模版的 raw 链接**和这台机器的连接参数：
+脚本不再打印整份 YAML，只打印**这台机器的连接参数**：
 
 ```
-https://raw.githubusercontent.com/comegome/raw-files/main/s/cft.yaml
+name / server / port / uuid / ws path / servername
 ```
 
-那份文件是机队唯一的客户端配置真源（TUN `mips` + bbr、fake-ip 分层 DNS、sniffer、全量分流规则，以及所有 cft 节点）。新装完一台机器，把脚本打印的 `name / server / port / uuid / ws path` 抄进它的 `proxies` 段就行。
-
-以前脚本内嵌的「最小配置」已删除：和机队标准双份维护必然会走样（比如一份开了 mips+bbr、另一份还是 system 栈），客户端表现不一致还难查。
+客户端模版由订阅端统一维护；新装完一台机器，把脚本打印的参数交给订阅维护端合并即可。脚本和文档里都不再出现客户端配置仓库的地址。以前脚本内嵌的「最小配置」已删除：和机队标准双份维护必然会走样（比如一份开了 mips+bbr、另一份还是 system 栈），客户端表现不一致还难查。
 
 ## 安全
 
